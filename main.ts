@@ -65,20 +65,58 @@ function screenshotProblems(dir: string): string[] {
   return problems;
 }
 
+/** The source files the dossier shows as text: .html, .js, .mjs, .css, .json (and shader) files outside vendor/. */
+const SOURCE = /\.(html|js|mjs|css|json|glsl|vert|frag|wgsl)$/;
+
+/**
+ * Walk game/ as the gate's game_files row does: count entries and bytes, refuse links, check index.html, and
+ * total the source text the judge's outline is cut from. Returns {problems, entries, bytes, sourceBytes}.
+ */
+function auditGame(dir: string) {
+  const problems: string[] = [];
+  let entries = 0;
+  let bytes = 0;
+  let sourceBytes = 0;
+  const walk = (rel: string) => {
+    for (const e of readdirSync(join(dir, rel), { withFileTypes: true })) {
+      const path = rel ? `${rel}/${e.name}` : e.name;
+      entries += 1;
+      if (Buffer.byteLength(path) > CAPS.game_path_max_bytes!) problems.push(`game/${path}: path over ${CAPS.game_path_max_bytes} bytes`);
+      if (e.isSymbolicLink()) problems.push(`game/${path}: a link (plain files only)`);
+      else if (e.isDirectory()) walk(path);
+      else {
+        const size = statSync(join(dir, path)).size;
+        bytes += size;
+        const vendored = /(^|\/)vendor\//.test(path) || /\.min\.(js|mjs|css)$/.test(path);
+        if (SOURCE.test(path) && !vendored) sourceBytes += size;
+      }
+    }
+  };
+  walk('');
+  if (entries > CAPS.game_max_files!) problems.push(`game/ has ${entries} entries (max ${CAPS.game_max_files})`);
+  if (bytes > CAPS.game_max_bytes!) problems.push(`game/ is ${bytes} bytes (max ${CAPS.game_max_bytes})`);
+  if (!existsSync(join(dir, 'index.html'))) problems.push('game/index.html is missing');
+  else if (statSync(join(dir, 'index.html')).size > 1048576) problems.push('game/index.html is over 1 MiB');
+  return { problems, entries, bytes, sourceBytes };
+}
+
 mkdirSync(out, { recursive: true });
 cpSync(join(root, 'game'), join(out, 'game'), { recursive: true });
 mkdirSync(join(out, 'screenshots'), { recursive: true });
 if (existsSync(join(root, 'screenshots'))) cpSync(join(root, 'screenshots'), join(out, 'screenshots'), { recursive: true });
 
-const problems = screenshotProblems(join(out, 'screenshots'));
+const game = auditGame(join(out, 'game'));
+console.log(`main.ts: game/ ${game.entries} entries, ${game.bytes} bytes; source text ${game.sourceBytes} of ${CAPS.text_max_bytes} bytes the dossier shows whole`);
+if (game.sourceBytes > CAPS.text_max_bytes) console.warn('main.ts: the source text is over the cap: the last files are cut from the dossier text');
+const problems = [...game.problems, ...screenshotProblems(join(out, 'screenshots'))];
 if (problems.length > 0) {
-  console.error(`main.ts: the screenshots break the gate:\n  ${problems.join('\n  ')}`);
+  console.error(`main.ts: the entry breaks the gate:\n  ${problems.join('\n  ')}`);
   process.exitCode = 1;
 } else {
   try {
     const dossier = buildDossier(out, CAPS);
     writeFileSync(join(out, 'dossier.json'), dossier);
-    console.log(`main.ts: wrote dossier.json (${dossier.length} bytes) for Tidebreak; game/ is ${statSync(join(out, 'game')).isDirectory() ? 'copied' : 'missing'}`);
+    console.log(`main.ts: wrote dossier.json (${dossier.length} bytes, max 1572864) for Tidebreak`);
   } catch (err) {
     if (!(err instanceof DossierError)) throw err;
     console.error(`main.ts: no dossier.json written: ${err.message}`);

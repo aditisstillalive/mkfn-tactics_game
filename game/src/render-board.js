@@ -33,6 +33,42 @@ function drawSand(ctx, x0, y0, x, y, base) {
     const py = y0 + 4 + hash(x, y, i + 9) * (TILE - 8);
     ctx.fillRect(px, py, 2, 2);
   }
+  // Wind ripples, and now and then a shell or a few pebbles, so open ground is not flat.
+  ctx.strokeStyle = 'rgba(255,240,205,0.28)';
+  ctx.lineWidth = 1.2;
+  for (let i = 0; i < 2; i++) {
+    const py = y0 + 16 + i * 20 + hash(x, y, i + 90) * 6;
+    ctx.beginPath();
+    ctx.moveTo(x0 + 8, py);
+    ctx.quadraticCurveTo(x0 + TILE / 2, py - 5, x0 + TILE - 8, py);
+    ctx.stroke();
+  }
+  const r = hash(x, y, 99);
+  if (r > 0.84) {
+    const sx = x0 + 12 + hash(x, y, 101) * 30;
+    const sy = y0 + 14 + hash(x, y, 102) * 26;
+    ctx.fillStyle = '#f1e6cf';
+    ctx.beginPath();
+    ctx.arc(sx, sy, 4, Math.PI, 0);
+    ctx.lineTo(sx, sy + 3);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(150,110,80,0.6)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(sx, sy + 3);
+    ctx.lineTo(sx - 3, sy - 2);
+    ctx.moveTo(sx, sy + 3);
+    ctx.lineTo(sx + 3, sy - 2);
+    ctx.stroke();
+  } else if (r > 0.7) {
+    ctx.fillStyle = 'rgba(105,95,85,0.55)';
+    for (let i = 0; i < 3; i++) {
+      ctx.beginPath();
+      ctx.ellipse(x0 + 14 + hash(x, y, 110 + i) * 28, y0 + 14 + hash(x, y, 120 + i) * 28, 2.5, 2, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
 }
 
 function drawReeds(ctx, x0, y0, x, y) {
@@ -286,6 +322,21 @@ export function drawTerrain(ctx, b, time) {
       ctx.fillStyle = g;
       ctx.fillRect(BOARD_X + x * TILE, BOARD_Y + (y + 1) * TILE, TILE, 12);
     }
+  }
+  // A soft inner vignette frames the board.
+  const W = b.w * TILE;
+  const H = b.h * TILE;
+  for (const [x, y, w, h, gx0, gy0, gx1, gy1] of [
+    [BOARD_X, BOARD_Y, W, 26, 0, BOARD_Y, 0, BOARD_Y + 26],
+    [BOARD_X, BOARD_Y + H - 26, W, 26, 0, BOARD_Y + H, 0, BOARD_Y + H - 26],
+    [BOARD_X, BOARD_Y, 26, H, BOARD_X, 0, BOARD_X + 26, 0],
+    [BOARD_X + W - 26, BOARD_Y, 26, H, BOARD_X + W, 0, BOARD_X + W - 26, 0],
+  ]) {
+    const g = ctx.createLinearGradient(gx0, gy0, gx1, gy1);
+    g.addColorStop(0, 'rgba(4,12,16,0.35)');
+    g.addColorStop(1, 'rgba(4,12,16,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(x, y, w, h);
   }
   ctx.strokeStyle = 'rgba(10,22,26,0.30)';
   ctx.lineWidth = 1;

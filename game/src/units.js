@@ -42,7 +42,7 @@ export const CLASSES = {
   },
   reeve: {
     title: 'Reeve of the Deep', side: SIDE_ENEMY, shape: 'crown', heavy: true, boss: true,
-    hp: 22, atk: 6, def: 2, mov: 3, rmin: 1, rmax: 1, acc: 80, spd: 4, skill: 'slam',
+    hp: 20, atk: 6, def: 2, mov: 3, rmin: 1, rmax: 1, acc: 80, spd: 4, skill: 'slam',
     role: 'Boss. Its slam hurls you toward the water.',
   },
 };

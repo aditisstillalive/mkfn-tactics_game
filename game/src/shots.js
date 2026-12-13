@@ -5,9 +5,9 @@
 import { activeUnit, attackWith, battleResult, createBattle, endTurn, livingOf, moveActive } from './battle.js';
 import { planTurn, playTurnInstantly } from './ai.js';
 import { createController, hoverPreview, unitOptions } from './controller.js';
-import { createFx, floatText } from './fx.js';
+import { createFx, missLabel } from './fx.js';
 import { silentAudio } from './audio.js';
-import { COLORS, tileCenter } from './layout.js';
+import { tileCenter } from './layout.js';
 import { SIDE_ENEMY, SIDE_PLAYER } from './units.js';
 import { MAPS } from './maps.js';
 
@@ -51,9 +51,10 @@ function stageCover(seed) {
     for (const t of unitOptions(ui).targets.values()) {
       ui.hover = { x: t.target.x, y: t.target.y };
       const pv = hoverPreview(ui);
-      if (!pv || !pv.fc || pv.fc.kill || pv.fc.chance < 45 || pv.fc.chance > 88) continue;
+      if (!pv || !pv.fc || pv.fc.chance < 45 || pv.fc.chance > 97) continue;
       const rich = pv.fc.mods.filter((m) => m.value !== 0).length;
-      const score = rich * 3 + (pv.path && pv.path.length >= 2 ? 4 : 0) + livingOf(b, SIDE_ENEMY).length;
+      const synergy = pv.fc.mods.filter((m) => /Pincer|Mark/.test(m.label)).length;
+      const score = rich * 3 + synergy * 4 + (pv.fc.kill ? 2 : 0) + (pv.path && pv.path.length >= 2 ? 4 : 0) + livingOf(b, SIDE_ENEMY).length;
       if (!best || score > best.score) best = { score, targetId: t.target.id };
     }
     return best;
@@ -92,7 +93,7 @@ function missScore(b, ev) {
   const worst = ev.fc.mods.reduce((w, m) => (m.value < (w?.value ?? 0) ? m : w), null);
   if (!worst) return null;
   const why = /cover/.test(worst.label) ? 6 : /uphill/i.test(worst.label) ? 4 : 2;
-  return why + b.units.filter((v) => v.alive).length * 0.3;
+  return why + b.units.filter((v) => v.alive).length * 0.8;
 }
 
 /** Play the active enemy's turn up to its strike (not ending the turn): {events, path}, or null if it will not strike. */
@@ -127,7 +128,7 @@ function stageMiss(seed) {
   const ui = controllerFor(b);
   ui.enemyForecast = first.fc;
   const p = tileCenter(first.def.x, first.def.y);
-  floatText(ui.fx, p.px, p.py - 30, 'MISS', COLORS.miss, { size: 26, sub: first.reason, life: 99, age: 0.5 });
+  missLabel(ui.fx, p.px, p.py, first.reason, { life: 99, age: 0.5 });
   return ui;
 }
 

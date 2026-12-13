@@ -11,6 +11,11 @@ export function floatText(fx, px, py, text, color, { size = 26, sub = null, life
   fx.texts.push({ px, py, text, color, size, sub, life, age });
 }
 
+/** The MISS label over a target, its reason underneath: what the game shows and the miss screenshot stages. */
+export function missLabel(fx, px, py, reason, { life = 1.9, age = 0 } = {}) {
+  floatText(fx, px, py - 32, 'MISS', COLORS.miss, { size: 32, sub: reason, life, age });
+}
+
 export function burst(fx, px, py, color, n = 14, speed = 120) {
   for (let i = 0; i < n; i++) {
     const a = Math.random() * Math.PI * 2;
@@ -116,7 +121,16 @@ export function drawFx(ctx, fx) {
     ctx.globalAlpha = Math.max(0, fade);
     const y = t.py - 18 * rise;
     outlinedText(ctx, t.text, t.px, y, t.color, Math.round(t.size * pop));
-    if (t.sub) outlinedText(ctx, t.sub, t.px, y + t.size * 0.78, COLORS.text, 13, 700);
+    if (t.sub) {
+      ctx.font = '700 15px system-ui, sans-serif';
+      const w = ctx.measureText(t.sub).width + 14;
+      const sy = y + t.size * 0.82;
+      ctx.fillStyle = 'rgba(8,14,16,0.85)';
+      ctx.beginPath();
+      ctx.roundRect(t.px - w / 2, sy - 11, w, 22, 6);
+      ctx.fill();
+      outlinedText(ctx, t.sub, t.px, sy, COLORS.text, 15, 700);
+    }
   }
   ctx.globalAlpha = 1;
 }

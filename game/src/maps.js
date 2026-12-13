@@ -12,7 +12,7 @@ export const MAPS = [
   {
     id: 'ford',
     name: 'Saltmarsh Ford',
-    brief: 'The Brineborn hold the ford. Cross by the bridge or wade the shallows, and rout all six.',
+    brief: 'The Brineborn hold the ford. Cross by the bridge or wade the shallows, and rout all seven.',
     tide: { round: 4 },
     par: 8,
     rows: [
@@ -35,6 +35,7 @@ export const MAPS = [
       { cls: 'spitter', x: 12, y: 6 },
       { cls: 'shellback', x: 10, y: 4 },
       { cls: 'husk', x: 11, y: 8 },
+      { cls: 'spitter', x: 12, y: 3 },
     ],
   },
   {
@@ -69,9 +70,9 @@ export const MAPS = [
   {
     id: 'causeway',
     name: 'Drowned Causeway',
-    brief: 'The Reeve of the Deep waits across the causeway. Its slam hurls you toward the water. Rout all seven.',
+    brief: 'The Reeve of the Deep waits across the causeway. Its slam hurls you toward the water. Rout all six.',
     tide: { round: 4 },
-    par: 10,
+    par: 9,
     rows: [
       'WW..".WWW..^^W',
       'W..#..===..+^W',
@@ -87,10 +88,9 @@ export const MAPS = [
     players: [[2, 4], [1, 2], [1, 5], [2, 7]],
     enemies: [
       { cls: 'reeve', x: 12, y: 4 },
-      { cls: 'shellback', x: 11, y: 5 },
+      { cls: 'husk', x: 9, y: 2 },
       { cls: 'husk', x: 11, y: 3 },
       { cls: 'husk', x: 11, y: 7 },
-      { cls: 'husk', x: 9, y: 2 },
       { cls: 'spitter', x: 12, y: 0 },
       { cls: 'spitter', x: 12, y: 8 },
     ],

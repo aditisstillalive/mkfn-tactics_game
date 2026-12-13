@@ -25,6 +25,8 @@ export function createBattle(mapIndex, seed) {
   let id = 1;
   for (const p of warbandFor(map)) b.units.push(createUnit(id++, p.cls, p.x, p.y, p.name));
   for (const e of map.enemies) b.units.push(createUnit(id++, e.cls, e.x, e.y));
+  addLog(b, `${map.name}: rout all ${map.enemies.length} Brineborn. Par ${map.par} rounds.`, 'win');
+  addLog(b, `The tide rises on round ${map.tide.round}: tideflats (hatched) flood to shallows.`, 'tide');
   const events = startRound(b);
   narrate(b, events);
   beginTurn(b);

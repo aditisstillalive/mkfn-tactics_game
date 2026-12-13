@@ -8,7 +8,7 @@ import { DASH_MOVE, previewSkill, skillCanTarget, SKILLS } from './skills.js';
 import { planTurn } from './ai.js';
 import { MAPS } from './maps.js';
 import { SIDE_PLAYER, isFoe } from './units.js';
-import { banner, burst, flash, floatText, projectile, shake, splash } from './fx.js';
+import { banner, burst, flash, floatText, missLabel, projectile, shake, splash } from './fx.js';
 import { COLORS, tileCenter, tileName } from './layout.js';
 
 const STEP_TIME = 0.11;
@@ -364,7 +364,7 @@ export function presentEvents(ui, events, before) {
             burst(fx, pd.px, pd.py, d.side === SIDE_PLAYER ? COLORS.gold : COLORS.enemyRim, 22);
           } else burst(fx, pd.px, pd.py, '#fff3d6', 8, 80);
         } else {
-          floatText(fx, pd.px, pd.py - 30, 'MISS', COLORS.miss, { size: 26, sub: ev.reason, life: 1.7 });
+          missLabel(fx, pd.px, pd.py, ev.reason);
           ui.audio.play('miss');
         }
         ui.announce(b.log[b.log.length - 1]?.text ?? '');
