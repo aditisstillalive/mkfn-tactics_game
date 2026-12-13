@@ -153,7 +153,8 @@ export function drawBanners(ctx, fx, cx, cy) {
 
 /** Where to draw a unit now: along its walk tween if it has one, nudged by an attack lunge, else its tile. */
 export function unitDrawPosition(unit, now) {
-  let pos = tileCenter(unit.x, unit.y);
+  // dispPos holds a pushed unit on its old tile while the strike before the push plays out.
+  let pos = unit.dispPos ? tileCenter(unit.dispPos.x, unit.dispPos.y) : tileCenter(unit.x, unit.y);
   const a = unit.anim;
   if (a && a.path.length > 1 && now < a.start + a.dur) {
     const k = Math.max(0, (now - a.start) / a.dur);

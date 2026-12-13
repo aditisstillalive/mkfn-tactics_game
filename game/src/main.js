@@ -58,7 +58,6 @@ function runGame() {
   });
   startMap(ui, Number.isInteger(mapParam) && mapParam >= 0 && mapParam < MAPS.length ? mapParam : 0, seed);
   attachInput(canvas, ui, () => view, () => audio.unlock());
-  window.__tidebreak = ui; // for play-testing from the console
   let last = performance.now();
   const frame = (now) => {
     requestAnimationFrame(frame);

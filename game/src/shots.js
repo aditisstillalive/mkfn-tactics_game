@@ -53,6 +53,7 @@ function stageCover(seed) {
       const pv = hoverPreview(ui);
       if (!pv || !pv.fc || pv.fc.chance < 45 || pv.fc.chance > 97) continue;
       const rich = pv.fc.mods.filter((m) => m.value !== 0).length;
+      if (rich < 2) continue;
       const synergy = pv.fc.mods.filter((m) => /Pincer|Mark/.test(m.label)).length;
       const score = rich * 3 + synergy * 4 + (pv.fc.kill ? 2 : 0) + (pv.path && pv.path.length >= 2 ? 4 : 0) + livingOf(b, SIDE_ENEMY).length;
       if (!best || score > best.score) best = { score, targetId: t.target.id };

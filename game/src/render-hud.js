@@ -350,8 +350,10 @@ export function drawActionBar(ctx, ui, hint) {
   for (const bt of BUTTONS) {
     let label = bt.label;
     if (bt.id === 'skill' && u && u.skill) label = `SKILL · ${SKILLS[u.skill].name.toUpperCase()}`;
-    const on = (bt.id === 'attack' && ui.mode === 'attack') || (bt.id === 'skill' && ui.mode === 'skill') || (bt.id === 'threat' && ui.threat);
-    const enabled = bt.id === 'threat' || (mine && !ui.busy && (bt.id !== 'undo' || (b.phase === 'act' && b.moved)));
+    // ATTACK and SKILL light up only while the player can actually use them; THREAT works any time.
+    const usable = mine && !ui.busy && b.phase !== 'retreat' && b.phase !== 'over';
+    const on = (usable && bt.id === 'attack' && ui.mode === 'attack') || (usable && bt.id === 'skill' && ui.mode === 'skill') || (bt.id === 'threat' && ui.threat);
+    const enabled = bt.id === 'threat' || (bt.id === 'undo' ? mine && !ui.busy && b.phase === 'act' && b.moved : bt.id === 'wait' ? mine && !ui.busy : usable);
     ctx.globalAlpha = enabled ? 1 : 0.45;
     ctx.fillStyle = on ? (bt.id === 'skill' ? '#3a2752' : bt.id === 'threat' ? '#4a2320' : '#3b3016') : '#152a31';
     roundRect(ctx, bt.x, bt.y, bt.w, bt.h, 7);

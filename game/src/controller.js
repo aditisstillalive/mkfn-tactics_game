@@ -157,7 +157,7 @@ export function threatTiles(ui) {
           const d = Math.abs(dx) + Math.abs(dy);
           const tx = node.x + dx;
           const ty = node.y + dy;
-          if (d < r.min || d > r.max || !inBounds(b, tx, ty)) continue;
+          if (d < r.min || d > r.max || !inBounds(b, tx, ty) || !canStrike(b, e, node.x, node.y, tx, ty)) continue;
           set.set(tileKey(tx, ty), { x: tx, y: ty });
         }
       }
@@ -249,6 +249,7 @@ export function pressAction(ui, id) {
   } else if (id === 'cancel') {
     ui.pending = null;
   } else if (id === 'next') {
+    ui.pending = null;
     const list = [...unitOptions(ui).targets.values()];
     if (list.length === 0) return;
     const i = list.findIndex((t) => ui.hover && t.target.x === ui.hover.x && t.target.y === ui.hover.y);
@@ -321,27 +322,42 @@ function commit(ui, fx, fy, target) {
   else go();
 }
 
+/** Each unit's HP and tile before an action resolves, so the playback starts from there. */
 function snapshotHp(b) {
-  return new Map(b.units.map((u) => [u.id, u.hp]));
+  return new Map(b.units.map((u) => [u.id, { hp: u.hp, x: u.x, y: u.y }]));
 }
 
 function clearDisplayHp(b) {
-  for (const u of b.units) u.dispHp = undefined;
+  for (const u of b.units) {
+    u.dispHp = undefined;
+    u.dispPos = undefined;
+  }
+}
+
+/** The tile a unit is shown on during playback: where it stood until its push tween starts. */
+function shownTile(u) {
+  return u.dispPos ?? u;
 }
 
 /** Play a list of battle events as animation and sound; returns how long it takes (seconds). */
 export function presentEvents(ui, events, before) {
   const b = ui.b;
   const fx = ui.fx;
-  for (const u of b.units) u.dispHp = before.get(u.id);
+  for (const u of b.units) {
+    const s = before.get(u.id);
+    u.dispHp = s.hp;
+    u.dispPos = s.x !== u.x || s.y !== u.y ? { x: s.x, y: s.y } : undefined;
+  }
   let t = 0;
   for (const ev of events) {
     if (ev.kind === 'strike') {
       const a = ev.att;
       const d = ev.def;
-      const pa = tileCenter(a.x, a.y);
-      const pd = tileCenter(d.x, d.y);
-      const ranged = distance(a.x, a.y, d.x, d.y) > 1;
+      const ta = shownTile(a);
+      const td = shownTile(d);
+      const pa = tileCenter(ta.x, ta.y);
+      const pd = tileCenter(td.x, td.y);
+      const ranged = distance(ta.x, ta.y, td.x, td.y) > 1;
       const start = t;
       at(ui, start, () => {
         if (ranged) {
@@ -372,7 +388,8 @@ export function presentEvents(ui, events, before) {
       t += ranged ? 0.95 : 0.8;
     } else if (ev.kind === 'damage') {
       const d = ev.unit;
-      const pd = tileCenter(d.x, d.y);
+      const td = shownTile(d);
+      const pd = tileCenter(td.x, td.y);
       at(ui, t, () => {
         d.dispHp = Math.max(0, (d.dispHp ?? d.hp) - ev.dmg);
         flash(fx, d.id);
@@ -387,6 +404,7 @@ export function presentEvents(ui, events, before) {
       const dur = Math.max(0.15, (ev.path.length - 1) * 0.13);
       const startAt = t;
       at(ui, startAt, () => {
+        d.dispPos = undefined;
         d.anim = { path: ev.path, start: ui.now, dur };
         ui.audio.play('push');
       });
@@ -490,7 +508,8 @@ function enemyTurn(ui) {
   const path = pathTo(reach, plan.to.x, plan.to.y);
   ui.intent = { unit: u, path, target: plan.action ? plan.action.target : null };
   // The panel shows the incoming strike's forecast, from the tile the enemy is about to stand on.
-  ui.enemyForecast = plan.action && (plan.action.kind === 'attack' || u.skill === 'slam') ? forecastAttack(b, u, plan.action.target, plan.to.x, plan.to.y) : null;
+  const slam = plan.action && plan.action.kind === 'skill' && u.skill === 'slam';
+  ui.enemyForecast = plan.action && (plan.action.kind === 'attack' || slam) ? forecastAttack(b, u, plan.action.target, plan.to.x, plan.to.y, { counter: !slam }) : null;
   ui.cursor = { x: u.x, y: u.y };
   at(ui, 0.45, () => {
     ui.intent = null;
@@ -514,7 +533,7 @@ function enemyTurn(ui) {
 export function hintText(ui) {
   const b = ui.b;
   if (ui.overlay === 'brief') return 'Enter or click: deploy the warband.';
-  if (ui.overlay === 'won') return 'Enter: march to the next battle · R: replay this one';
+  if (ui.overlay === 'won') return ui.mapIndex < MAPS.length - 1 ? 'Enter: march to the next battle · R: replay this one' : 'Enter: start a new campaign · R: replay this battle';
   if (ui.overlay === 'lost') return 'Enter: try this battle again';
   const u = activeUnit(b);
   if (!u) return '';

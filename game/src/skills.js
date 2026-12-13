@@ -15,7 +15,7 @@ export const SKILLS = {
   reel: { name: 'Harpoon Reel', range: [2, 4], line: true, desc: 'Hook a foe in a straight line, 2 damage, and drag it 2 tiles toward you. Dragged into deep water, it is swept away.' },
   brand: { name: 'Brine Mark', range: [1, 4], desc: 'Mark a foe for two rounds: the next hit on it gets +25% to hit and +2 damage.' },
   dash: { name: 'Hook & Run', range: [1, 1], desc: 'Strike an adjacent foe, then move up to 2 tiles more.' },
-  slam: { name: 'Undertow Slam', range: [1, 1], desc: 'Strike and hurl the target 1 tile away: toward the water.' },
+  slam: { name: 'Undertow Slam', range: [1, 1], desc: 'Strike (no counter) and hurl the target 1 tile away. Into deep water it is swept away.' },
 };
 
 /** Whether `unit` on (x, y) can aim its skill at `target`. */
@@ -87,13 +87,14 @@ export function previewSkill(b, unit, target, fx = unit.x, fy = unit.y) {
       if (trace.anchored) return { headline: `ANCHORED · ${REEL_DAMAGE}`, detail: `${target.name} is anchored: ${REEL_DAMAGE} damage, no drag.`, dmg: REEL_DAMAGE, kill, swept: false, trace };
       if (trace.swept && !kill) return { headline: 'DRAGGED UNDER', detail: `Dragged into deep water: ${target.name} is swept away.`, dmg: target.hp, kill: true, swept: true, trace };
       const t = terrainAt(b, trace.x, trace.y);
+      if (kill) return { headline: `REEL · ${REEL_DAMAGE} · KILL`, detail: `${REEL_DAMAGE} damage: ${target.name} falls to the hook.`, dmg: REEL_DAMAGE, kill, swept: false, trace };
       return { headline: `REEL · ${REEL_DAMAGE}`, detail: `${REEL_DAMAGE} damage, dragged ${trace.path.length - 1} onto ${t.name.toLowerCase()}.`, dmg: REEL_DAMAGE, kill, swept: false, trace };
     }
     case 'brand':
       return { headline: 'MARKED', detail: `Next hit on ${target.name}: +25% hit, +2 damage.`, dmg: 0, kill: false, swept: false, trace: null };
     case 'dash':
     case 'slam': {
-      const fc = forecastAttack(b, unit, target, fx, fy);
+      const fc = forecastAttack(b, unit, target, fx, fy, { counter: unit.skill !== 'slam' });
       if (unit.skill === 'dash') return { headline: `${fc.chance}% · ${fc.dmg}`, detail: `Strike (${fc.chance}% for ${fc.dmg}), then move up to ${DASH_MOVE}.`, dmg: fc.dmg, kill: fc.kill, swept: false, trace: null, fc };
       const [dx, dy] = pushDirection(from, target);
       const trace = tracePush(b, target, dx, dy, 1);
