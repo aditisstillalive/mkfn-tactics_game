@@ -1,53 +1,63 @@
-// Keyboard and pointer input. Held keys give a steering direction; one-shot presses (start or
-// restart, pause) are queued as bit flags and taken once by the loop, so a press between two
-// frames is never lost and never counted twice.
+// Mouse and keyboard: pointer positions are mapped from the window into the 1280×800 logical screen (through
+// the letterbox the renderer uses), and keys are turned into game commands for the controller.
+import { buttonAtPoint, tileAtPoint } from './layout.js';
+import { clickTile, moveCursor, pointAt, pressAction } from './controller.js';
 
-export const ACTION_CONFIRM = 1;
-export const ACTION_PAUSE = 2;
+const KEY_ACTIONS = {
+  1: 'attack', a: 'attack', 2: 'skill', s: 'skill', 3: 'wait', w: 'wait', z: 'undo', u: 'undo', t: 'threat',
+  Escape: 'cancel', Tab: 'next', r: 'replay',
+};
+const KEY_MOVES = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] };
 
-const LEFT = new Set(['ArrowLeft', 'KeyA']);
-const RIGHT = new Set(['ArrowRight', 'KeyD']);
-const CONFIRM = new Set(['Space', 'Enter']);
-const PAUSE = new Set(['KeyP', 'Escape']);
-
-export function createInput(target) {
-  let left = false;
-  let right = false;
-  let actions = 0;
-
-  window.addEventListener('keydown', (event) => {
-    if (LEFT.has(event.code)) left = true;
-    else if (RIGHT.has(event.code)) right = true;
-    else if (CONFIRM.has(event.code)) {
-      if (!event.repeat) actions |= ACTION_CONFIRM;
-    } else if (PAUSE.has(event.code)) {
-      if (!event.repeat) actions |= ACTION_PAUSE;
-    } else return;
-    event.preventDefault();
-  });
-  window.addEventListener('keyup', (event) => {
-    if (LEFT.has(event.code)) left = false;
-    else if (RIGHT.has(event.code)) right = false;
-  });
-  // A key released while the tab is hidden never sends keyup: let go of everything on blur.
-  window.addEventListener('blur', () => {
-    left = false;
-    right = false;
-  });
-  target.addEventListener('pointerdown', () => {
-    actions |= ACTION_CONFIRM;
-  });
-
-  return {
-    /** -1 for left, 1 for right, 0 for neither or both. */
-    direction() {
-      return (right ? 1 : 0) - (left ? 1 : 0);
-    },
-    /** The one-shot presses since the last call, as ACTION_* flags. */
-    takeActions() {
-      const taken = actions;
-      actions = 0;
-      return taken;
-    },
+/** Wire `canvas` and the window to the controller `ui`; `view()` returns the current {scale, ox, oy, dpr}. */
+export function attachInput(canvas, ui, view, onFirstGesture) {
+  const toLogical = (e) => {
+    const r = canvas.getBoundingClientRect();
+    const v = view();
+    return { lx: ((e.clientX - r.left) * v.dpr - v.ox) / v.scale, ly: ((e.clientY - r.top) * v.dpr - v.oy) / v.scale };
   };
+  canvas.addEventListener('pointermove', (e) => {
+    const { lx, ly } = toLogical(e);
+    const tile = tileAtPoint(lx, ly);
+    if (tile) pointAt(ui, tile);
+    else ui.hover = null;
+    canvas.style.cursor = tile || buttonAtPoint(lx, ly) ? 'pointer' : 'default';
+  });
+  canvas.addEventListener('pointerdown', (e) => {
+    onFirstGesture();
+    const { lx, ly } = toLogical(e);
+    if (e.button === 2) {
+      pressAction(ui, 'cancel');
+      return;
+    }
+    const bt = buttonAtPoint(lx, ly);
+    if (bt) return pressAction(ui, bt.id);
+    const tile = tileAtPoint(lx, ly);
+    if (tile) {
+      pointAt(ui, tile);
+      clickTile(ui, tile.x, tile.y);
+    } else if (ui.overlay) clickTile(ui, 0, 0);
+  });
+  canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+  window.addEventListener('keydown', (e) => {
+    onFirstGesture();
+    if (KEY_MOVES[e.key]) {
+      e.preventDefault();
+      const [dx, dy] = KEY_MOVES[e.key];
+      moveCursor(ui, dx, dy);
+      return;
+    }
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      const c = ui.hover ?? ui.cursor;
+      clickTile(ui, c.x, c.y);
+      return;
+    }
+    const action = KEY_ACTIONS[e.key] ?? KEY_ACTIONS[e.key.toLowerCase()];
+    if (action) {
+      e.preventDefault();
+      if (action === 'replay' && ui.overlay !== 'won') return;
+      pressAction(ui, action);
+    }
+  });
 }

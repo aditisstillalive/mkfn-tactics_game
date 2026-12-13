@@ -1,79 +1,163 @@
-// The screenshot scenes behind ?shot=start|play|end. Each one plays the real rules forward from a
-// fresh world for a fixed number of steps, steered by a simple autopilot (look ahead each way the
-// paddle could move, keep clear of blocks, chase the lowest coin when that is safe), so the frame
-// is what a short game really looks like and the same seed always gives the same frame.
-import { FIELD, PLAYER, STEP } from './config.js';
-import { EVENT_OVER, KIND_BLOCK } from './world.js';
-import { SCREEN_OVER, SCREEN_PLAY, SCREEN_TITLE } from './render.js';
+// The screenshot scenes behind ?shot=cover|combo|miss|victory. Each plays real battles forward with the AI on
+// both sides from a seed until it reaches the moment it wants (a ranged strike with several modifiers, a foe
+// that can be swept into deep water, an enemy strike that missed for a reason, a campaign won), then stages the
+// hover or the resting labels on that state. Nothing is drawn that the game's own rules did not produce.
+import { activeUnit, attackWith, battleResult, createBattle, endTurn, livingOf, moveActive } from './battle.js';
+import { planTurn, playTurnInstantly } from './ai.js';
+import { createController, hoverPreview, unitOptions } from './controller.js';
+import { createFx, floatText } from './fx.js';
+import { silentAudio } from './audio.js';
+import { COLORS, tileCenter } from './layout.js';
+import { SIDE_ENEMY, SIDE_PLAYER } from './units.js';
+import { MAPS } from './maps.js';
 
-const START_SECONDS = 5;
-const PLAY_SECONDS = 26;
-const END_LIMIT_SECONDS = 600;
-/**
- * How far ahead, in seconds, the autopilot checks each way it could move: the play scene's pilot
- * looks well ahead and keeps all its lives; the end scene's looks only a moment ahead, so it is
- * caught out once the blocks speed up, as a hurried player is.
- */
-const HORIZON_PLAY = 0.7;
-const HORIZON_END = 0.25;
-const SAMPLE = 1 / 30;
-const DIRECTIONS = [0, -1, 1];
-/** Extra room, each side, it keeps between the paddle and a block. */
-const MARGIN = 10;
+const MAX_TURNS = 400;
 
-/** Seconds until moving in `direction` (-1, 0, 1) runs the paddle into a block; Infinity when it never does. */
-function timeToHit(state, direction, horizon) {
-  const player = state.player;
-  for (let t = SAMPLE; t <= horizon; t += SAMPLE) {
-    const x = Math.min(FIELD.width - player.width, Math.max(0, player.x + direction * PLAYER.speed * t));
-    for (let index = 0; index < state.items.length; index += 1) {
-      const item = state.items[index];
-      if (!item.active || item.kind !== KIND_BLOCK) continue;
-      const y = item.y + item.speed * t;
-      if (y + item.height > player.y && y < player.y + player.height && item.x < x + player.width + MARGIN && item.x + item.width > x - MARGIN) return t;
-    }
-  }
-  return Infinity;
-}
-
-/** Of the safe ways to move, the one toward the lowest coin (or the centre); else the one that is hit last. */
-function autopilot(state, horizon) {
-  const player = state.player;
-  let coin = null;
-  for (let index = 0; index < state.items.length; index += 1) {
-    const item = state.items[index];
-    if (item.active && item.kind !== KIND_BLOCK && (coin === null || item.y > coin.y)) coin = item;
-  }
-  const target = coin === null ? FIELD.width / 2 : coin.x + coin.width / 2;
-  const centre = player.x + player.width / 2;
-  const wanted = target > centre + 8 ? 1 : target < centre - 8 ? -1 : 0;
-  let best = wanted;
-  let bestTime = timeToHit(state, wanted, horizon);
-  for (let index = 0; index < DIRECTIONS.length && bestTime !== Infinity; index += 1) {
-    const time = timeToHit(state, DIRECTIONS[index], horizon);
-    if (time > bestTime) {
-      bestTime = time;
-      best = DIRECTIONS[index];
-    }
-  }
-  return best;
+function controllerFor(b) {
+  const ui = createController(createFx(), silentAudio);
+  ui.b = b;
+  ui.mapIndex = b.mapIndex;
+  ui.overlay = null;
+  ui.now = 1.2;
+  return ui;
 }
 
 /**
- * Set `world` to the named scene (start, play or end; any other name is start) and return the
- * screen to draw over it and the best score to show.
+ * The best-scoring moment of one seeded battle: every turn start up to `maxRound` is offered to `score(b)`
+ * ({score, ...} or null), then the battle is replayed from the same seed to the winning turn.
  */
-export function stageShot(name, world) {
-  world.reset();
-  if (name !== 'play' && name !== 'end') {
-    for (let index = 0; index < START_SECONDS / STEP; index += 1) world.step(STEP, 0, true);
-    return { screen: SCREEN_TITLE, best: 0 };
+function bestMoment(mapIndex, seed, maxRound, score) {
+  const probe = createBattle(mapIndex, seed);
+  let best = null;
+  for (let i = 0; i < MAX_TURNS && !probe.outcome && probe.round <= maxRound; i++) {
+    const found = score(probe);
+    if (found && (!best || found.score > best.found.score)) best = { turn: i, found };
+    playTurnInstantly(probe);
   }
-  const limit = name === 'end' ? END_LIMIT_SECONDS : PLAY_SECONDS;
-  const horizon = name === 'end' ? HORIZON_END : HORIZON_PLAY;
-  for (let index = 0; index < limit / STEP; index += 1) {
-    if (world.step(STEP, autopilot(world.state, horizon), false) & EVENT_OVER) break;
+  if (!best) throw new Error(`no staged moment on map ${mapIndex}`);
+  const b = createBattle(mapIndex, seed);
+  for (let i = 0; i < best.turn; i++) playTurnInstantly(b);
+  const target = b.units.find((u) => u.id === best.found.targetId);
+  return { b, target };
+}
+
+/** The cover: a ranged Lanternwake unit about to move and strike, its forecast itemising the most modifiers. */
+function stageCover(seed) {
+  const { b, target } = bestMoment(0, seed, 4, (b) => {
+    const u = activeUnit(b);
+    if (u.side !== SIDE_PLAYER || u.rmax < 2 || b.phase !== 'move' || livingOf(b, SIDE_PLAYER).length < 4) return null;
+    const ui = controllerFor(b);
+    let best = null;
+    for (const t of unitOptions(ui).targets.values()) {
+      ui.hover = { x: t.target.x, y: t.target.y };
+      const pv = hoverPreview(ui);
+      if (!pv || !pv.fc || pv.fc.kill || pv.fc.chance < 45 || pv.fc.chance > 88) continue;
+      const rich = pv.fc.mods.filter((m) => m.value !== 0).length;
+      const score = rich * 3 + (pv.path && pv.path.length >= 2 ? 4 : 0) + livingOf(b, SIDE_ENEMY).length;
+      if (!best || score > best.score) best = { score, targetId: t.target.id };
+    }
+    return best;
+  });
+  const ui = controllerFor(b);
+  ui.hover = { x: target.x, y: target.y };
+  return ui;
+}
+
+/** An ability combo: Shove or Harpoon Reel previewing a foe swept into deep water. */
+function stageCombo(seed) {
+  const { b, target } = bestMoment(2, seed, 5, (b) => {
+    const u = activeUnit(b);
+    if (u.side !== SIDE_PLAYER || !['shove', 'reel'].includes(u.skill) || b.phase !== 'move') return null;
+    const ui = controllerFor(b);
+    ui.mode = 'skill';
+    for (const t of unitOptions(ui).targets.values()) {
+      ui.hover = { x: t.target.x, y: t.target.y };
+      const pv = hoverPreview(ui);
+      if (pv && pv.pv && pv.pv.swept && pv.path && pv.path.length >= 2) {
+        return { score: livingOf(b, SIDE_ENEMY).length + livingOf(b, SIDE_PLAYER).length + b.round * 0.5, targetId: t.target.id };
+      }
+    }
+    return null;
+  });
+  const ui = controllerFor(b);
+  ui.mode = 'skill';
+  ui.hover = { x: target.x, y: target.y };
+  ui.pending = { target };
+  return ui;
+}
+
+/** How telling an enemy miss is: cover beats uphill beats long range beats plain odds; busier boards score more. */
+function missScore(b, ev) {
+  if (!ev || ev.kind !== 'strike' || ev.hit || !ev.def.alive) return null;
+  const worst = ev.fc.mods.reduce((w, m) => (m.value < (w?.value ?? 0) ? m : w), null);
+  if (!worst) return null;
+  const why = /cover/.test(worst.label) ? 6 : /uphill/i.test(worst.label) ? 4 : 2;
+  return why + b.units.filter((v) => v.alive).length * 0.3;
+}
+
+/** Play the active enemy's turn up to its strike (not ending the turn): {events, path}, or null if it will not strike. */
+function enemyStrike(b) {
+  const u = activeUnit(b);
+  const plan = planTurn(b, u);
+  if (!plan.action || plan.action.kind !== 'attack') return null;
+  const path = moveActive(b, plan.to.x, plan.to.y);
+  return { events: attackWith(b, plan.action.target) ?? [], path };
+}
+
+/** The enemy's turn resolved: its strike missed, and the label over the target names the reason. */
+function stageMiss(seed) {
+  const probe = createBattle(1, seed);
+  let best = null;
+  for (let i = 0; i < MAX_TURNS && !probe.outcome && probe.round <= 6; i++) {
+    const u = activeUnit(probe);
+    const strike = u.side !== SIDE_PLAYER && probe.round >= 2 ? enemyStrike(probe) : null;
+    if (!strike) {
+      playTurnInstantly(probe);
+      continue;
+    }
+    const score = missScore(probe, strike.events[0]);
+    if (score !== null && (!best || score > best.score)) best = { turn: i, score };
+    endTurn(probe);
   }
-  const over = world.state.lives === 0;
-  return { screen: over ? SCREEN_OVER : SCREEN_PLAY, best: world.state.score };
+  if (!best) throw new Error('no staged miss');
+  const b = createBattle(1, seed);
+  for (let i = 0; i < best.turn; i++) playTurnInstantly(b);
+  const { events } = enemyStrike(b);
+  const first = events[0];
+  const ui = controllerFor(b);
+  ui.enemyForecast = first.fc;
+  const p = tileCenter(first.def.x, first.def.y);
+  floatText(ui.fx, p.px, p.py - 30, 'MISS', COLORS.miss, { size: 26, sub: first.reason, life: 99, age: 0.5 });
+  return ui;
+}
+
+/** Victory: the whole campaign autoplayed from the seed, three battles in a row, ending on the last one won. */
+function stageVictory(seed) {
+  for (let s = seed; s < seed + 300; s++) {
+    let last = null;
+    let ok = true;
+    const results = [];
+    for (let m = 0; m < MAPS.length && ok; m++) {
+      const b = createBattle(m, s + m * 1000);
+      for (let i = 0; i < MAX_TURNS && !b.outcome; i++) playTurnInstantly(b);
+      ok = b.outcome === 'won';
+      results.push(battleResult(b));
+      last = b;
+    }
+    if (ok && last.units.filter((u) => u.side === SIDE_PLAYER && u.alive).length >= 3) {
+      const ui = controllerFor(last);
+      ui.overlay = 'won';
+      ui.results = results;
+      return ui;
+    }
+  }
+  throw new Error('no won campaign');
+}
+
+/** Stage the named scene from `seed`; returns a controller ready for drawFrame. */
+export function stageShot(name, seed) {
+  if (name === 'combo') return stageCombo(seed);
+  if (name === 'miss') return stageMiss(seed);
+  if (name === 'victory') return stageVictory(seed);
+  return stageCover(seed);
 }
