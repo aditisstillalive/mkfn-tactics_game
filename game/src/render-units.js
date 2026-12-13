@@ -102,11 +102,14 @@ export function drawSilhouette(ctx, shape, cx, cy, s, body, accent) {
       ctx.moveTo(2, -4);
       ctx.quadraticCurveTo(-8, 0, -15, 6);
       ctx.stroke();
-      ctx.strokeStyle = body;
-      ctx.lineWidth = 2;
+      // Twin hook-blades crossed in front: an X where the Harpooner has one long shaft.
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 2.6;
       ctx.beginPath();
-      ctx.moveTo(10, 0);
-      ctx.lineTo(18, -6);
+      ctx.moveTo(9, -7);
+      ctx.lineTo(19, 3);
+      ctx.moveTo(9, 3);
+      ctx.lineTo(19, -7);
       ctx.stroke();
       break;
     }

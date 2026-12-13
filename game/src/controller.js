@@ -428,6 +428,7 @@ function beginActiveTurn(ui) {
   const u = activeUnit(b);
   ui.mode = 'attack';
   ui.pending = null;
+  ui.enemyForecast = null;
   touch(ui);
   if (b.phase === 'over') return;
   if (u.side === SIDE_PLAYER) {
@@ -446,13 +447,14 @@ export function finishTurn(ui) {
   ui.busy = true;
   const events = endTurn(b);
   let delay = 0.05;
+  const tide = events.some((e) => e.kind === 'tide');
   for (const ev of events) {
-    if (ev.kind === 'round') {
-      banner(ui.fx, `ROUND ${ev.round}`, b.tideRisen && events.some((e) => e.kind === 'tide') ? null : tideLine(b), COLORS.gold, 1.2);
+    if (ev.kind === 'round' && !tide) {
+      banner(ui.fx, `ROUND ${ev.round}`, tideLine(b), COLORS.gold, 1.2);
       delay = 0.7;
     }
     if (ev.kind === 'tide') {
-      banner(ui.fx, 'THE TIDE RISES', `${ev.tiles.length} tideflats flood to shallows: move cost 2, +10% to be hit`, COLORS.tide, 2.2);
+      banner(ui.fx, `ROUND ${b.round} · THE TIDE RISES`, `${ev.tiles.length} tideflats flood to shallows: move cost 2, +10% to be hit`, COLORS.tide, 2.2);
       ui.audio.play('tide');
       for (const tl of ev.tiles) {
         const p = tileCenter(tl.x, tl.y);
@@ -487,6 +489,8 @@ function enemyTurn(ui) {
   const reach = reachableTiles(b, u);
   const path = pathTo(reach, plan.to.x, plan.to.y);
   ui.intent = { unit: u, path, target: plan.action ? plan.action.target : null };
+  // The panel shows the incoming strike's forecast, from the tile the enemy is about to stand on.
+  ui.enemyForecast = plan.action && (plan.action.kind === 'attack' || u.skill === 'slam') ? forecastAttack(b, u, plan.action.target, plan.to.x, plan.to.y) : null;
   ui.cursor = { x: u.x, y: u.y };
   at(ui, 0.45, () => {
     ui.intent = null;
